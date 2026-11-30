@@ -153,3 +153,4 @@ $('#cl').onclick=()=>G.email?syncNow():(tab='more',render());
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&G.email&&Date.now()-(G.last||0)>60000)syncNow(true)});
 render();if(G.email)syncNow(true);
 </script></body></html>
+
