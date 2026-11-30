@@ -8,7 +8,7 @@
 @media(prefers-color-scheme:dark){:root{--bg:#10151b;--card:#18202a;--tx:#e8edf2;--mu:#93a0ae;--ac:#2dd4bf;--in:#4ade80;--out:#f87171;--bd:#263140}}
 *{box-sizing:border-box}body{margin:0;font:15px/1.4 system-ui,Arial,sans-serif;background:var(--bg);color:var(--tx);padding-bottom:70px}
 header{display:flex;justify-content:center;align-items:center;position:relative;padding:12px 16px;background:var(--ac);color:#fff;padding-top:max(12px,env(safe-area-inset-top))}
-header b{font-size:17px}#brand{display:flex;align-items:center;justify-content:center;gap:10px;text-align:center}#logo{height:38px;max-width:90px;object-fit:contain;border-radius:6px}#inst{position:absolute;right:12px}main{max-width:980px;margin:auto;padding:12px}
+header b{font-size:17px}#brand{display:flex;align-items:center;justify-content:center;gap:10px;text-align:center}#logo{height:38px;max-width:90px;object-fit:contain;border-radius:6px}#inst{position:absolute;right:12px}#cl{position:absolute;left:12px}main{max-width:980px;margin:auto;padding:12px}
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--bd);padding-bottom:env(safe-area-inset-bottom)}
 nav button{flex:1;border:0;background:none;color:var(--mu);padding:10px 2px;font-size:12px}nav button.on{color:var(--ac);font-weight:700}
 .card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:12px;margin-bottom:12px}
@@ -26,7 +26,7 @@ th,h3,dialog label,.kpi small,nav button,.card>b,.bar>b,button,.tag{text-transfo
 .ch i{flex:1;display:block;min-height:1px;border-radius:2px 2px 0 0}.lb{display:flex;gap:4px;font-size:10px;color:var(--mu)}.lb span{flex:1;text-align:center}
 .hb{height:8px;background:var(--out);border-radius:4px;opacity:.7}.tag{font-size:11px;padding:2px 6px;border-radius:9px;background:var(--bd)}
 </style></head><body>
-<header><div id="brand"><img id="logo" alt="" hidden><b id="bn">Biz Books</b></div><button id="inst" hidden class="s">Install app</button></header>
+<header><button id="cl" class="s" title="Google Sync">☁</button><div id="brand"><img id="logo" alt="" hidden><b id="bn">Biz Books</b></div><button id="inst" hidden class="s">Install app</button></header>
 <main id="main"></main>
 <nav><button data-t="dash">Dashboard</button><button data-t="ledger">Ledger</button><button data-t="bills">Bills</button><button data-t="pay">Payroll</button><button data-t="more">More</button></nav>
 <dialog id="dlg"></dialog>
@@ -38,11 +38,41 @@ const P=n=>'₱'+(+n||0).toLocaleString('en-PH',{minimumFractionDigits:2,maximum
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6),R2=n=>Math.round(n*100)/100;
 const CATS=['Sales','Supplies','Salaries','Utilities','Rent','Equipment','Fuel','Contributions','Transfer','Miscellaneous'];
 const ACCTS=['Cash','GCash','Bank','Checking','Savings','Credit'];
-const DEF={name:'My Business',tx:[],emp:[],bills:[],cats:CATS,
+const DEF={name:'My Business',tx:[],emp:[],bills:[],cats:CATS,del:{},su:0,
  cfg:{sssRate:.15,sssEE:.05,sssMin:5000,sssMax:35000,phRate:.05,phMin:10000,phMax:100000,piRate:.02,piMax:10000}};
 let D;try{D=JSON.parse(localStorage.getItem(KEY))}catch(e){}D=Object.assign(structuredClone(DEF),D||{});
 D.tx.forEach(x=>{x.category=cap(x.category);x.account=cap(x.account)});D.cats=D.cats.map(cap);D.bills.forEach(b=>{b.name=cap(b.name);b.branch=cap(b.branch)});D.emp.forEach(e=>e.name=cap(e.name));
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(D))}catch(e){alert('Could not save. Export a backup.')}};
+const colls=['tx','emp','bills'],GK='bizbooks.g',FN='bizbooks-data.json',SC='openid email profile https://www.googleapis.com/auth/drive.appdata';
+let S={},SS='',qt,syncing=0,st='',G={};try{G=JSON.parse(localStorage.getItem(GK))||{}}catch(e){}
+const gsave=()=>{try{localStorage.setItem(GK,JSON.stringify(G))}catch(e){}};
+const sig=r=>{const{u,...x}=r;return JSON.stringify(x)},ssig=()=>JSON.stringify([D.name,D.cfg,D.cats,D.logo,D.ovr]);
+function snap(){S={};colls.forEach(c=>D[c].forEach(r=>S[r.id]=sig(r)));SS=ssig()}
+D.del=D.del||{};colls.forEach(c=>D[c].forEach(r=>r.u=r.u||1));snap();
+function persist(){const now=Date.now(),seen={};colls.forEach(c=>D[c].forEach(r=>{seen[r.id]=1;const g=sig(r);if(S[r.id]!==g){r.u=now;S[r.id]=g}}));for(const id in S)if(!seen[id]){D.del[id]=now;delete S[id]}if(ssig()!==SS){D.su=now;SS=ssig()}
+ try{localStorage.setItem(KEY,JSON.stringify(D))}catch(e){alert('Could not save. Export a backup.')}}
+const save=()=>{persist();queueSync()};
+function merge(a,b){const del={...(a.del||{})};for(const k in b.del||{})del[k]=Math.max(del[k]||0,b.del[k]);const o={};
+ for(const c of colls){const m=new Map();[...(a[c]||[]),...(b[c]||[])].forEach(r=>{const x=m.get(r.id);if(!x||(r.u||0)>(x.u||0))m.set(r.id,r)});o[c]=[...m.values()].filter(r=>!(del[r.id]>(r.u||0)))}
+ const n=(b.su||0)>(a.su||0)?b:a;for(const k of['name','cfg','cats','logo','ovr'])if(n[k]!==undefined)o[k]=n[k];o.su=Math.max(a.su||0,b.su||0);o.del=del;
+ const r=Object.assign(structuredClone(DEF),o);r.tx.forEach(x=>{if(!r.cats.includes(x.category))r.cats.push(x.category)});return r}
+const tokOK=()=>G.t&&G.exp>Date.now()+60000;
+const loadG=()=>window.google?.accounts?Promise.resolve():new Promise((r,j)=>{const e=document.createElement('script');e.src='https://accounts.google.com/gsi/client';e.onload=r;e.onerror=j;document.head.append(e)});
+async function getToken(){if(tokOK())return G.t;if(!G.cid)throw'Add your Google Client ID first (More → Google Sync).';try{await loadG()}catch(e){throw'Cannot reach Google. Check your internet connection.'}
+ return new Promise((res,rej)=>google.accounts.oauth2.initTokenClient({client_id:G.cid,scope:SC,callback:r=>{if(r.error)return rej(r.error_description||r.error);G.t=r.access_token;G.exp=Date.now()+(+r.expires_in||3600)*1000;gsave();res(G.t)},error_callback:e=>rej('Sign-in was cancelled or blocked ('+(e.type||'error')+').')}).requestAccessToken(G.email?{hint:G.email}:{}))}
+async function gapi(url,o={}){const t=await getToken(),r=await fetch(url,{...o,headers:{Authorization:'Bearer '+t,...(o.headers||{})}});if(r.status==401){G.t='';gsave();throw'Session expired. Tap Sync Now to sign in again.'}if(!r.ok)throw'Google error '+r.status+'. Check that the Drive API is enabled for your project.';return r}
+function setSt(m){st=m;const b=$('#cl');if(b){b.textContent=m=='Syncing…'?'⏳':m=='Synced'?'☁✓':G.email&&m?'☁!':'☁';b.title=m||'Google Sync'}if(tab=='more')render()}
+const queueSync=()=>{if(!G.email||syncing)return;clearTimeout(qt);qt=setTimeout(()=>syncNow(true),3000)};
+async function syncNow(silent){if(syncing)return;if(silent&&!tokOK())return setSt('Tap ☁ to sync');syncing=1;setSt('Syncing…');
+ try{const l=await(await gapi('https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&fields=files(id)&q='+encodeURIComponent("name='"+FN+"'"))).json();const id=l.files?.[0]?.id;
+  if(id){const rm=await(await gapi('https://www.googleapis.com/drive/v3/files/'+id+'?alt=media')).json();D=merge(D,rm)}else D.su=D.su||Date.now();
+  snap();persist();const body=JSON.stringify(D);
+  if(id)await gapi('https://www.googleapis.com/upload/drive/v3/files/'+id+'?uploadType=media',{method:'PATCH',headers:{'Content-Type':'application/json'},body});
+  else{const b='bzb'+uid();await gapi('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+b},body:`--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({name:FN,parents:['appDataFolder']})}\r\n--${b}\r\nContent-Type: application/json\r\n\r\n${body}\r\n--${b}--`})}
+  G.last=Date.now();gsave();syncing=0;setSt('Synced');render()}catch(e){syncing=0;setSt('Sync failed');if(!silent)alert(e)}}
+async function gSignIn(){try{await getToken();const u=await(await gapi('https://www.googleapis.com/oauth2/v3/userinfo')).json();G.email=u.email;gsave();render();await syncNow()}catch(e){alert(e)}}
+function gOut(){if(!confirm('Sign out of Google? Data on this device stays.'))return;try{google.accounts.oauth2.revoke(G.t)}catch(e){}G={cid:G.cid};gsave();setSt('');render()}
+const gcidForm=()=>form('Google Client ID',[{n:'cid',l:'OAuth Client ID (From Google Cloud)',r:1}],{cid:G.cid},o=>{G.cid=o.cid.trim();gsave()});
+const gcard=()=>`<div class="card"><b>Google Sync</b><p class="mu">${G.email?'Signed in as '+E(G.email)+(G.last?' · Last sync '+new Date(G.last).toLocaleString():''):'Sign in to back up and sync across your phone and PC.'}</p><div class="bar"><button onclick="gcidForm()">Client ID${G.cid?' ✓':''}</button>${G.email?'<button class="p" onclick="syncNow()">Sync Now</button><button onclick="gOut()">Sign Out</button>':'<button class="p" onclick="gSignIn()">Sign In With Google</button>'}</div><p class="mu">Status: ${E(st||'Idle')}</p></div>`;
 let tab='dash',month=new Date().toISOString().slice(0,7),q='',fc='',pr={};
 const sum=(a,t)=>a.filter(x=>x.type==t).reduce((s,x)=>s+x.amount,0);
 const mshift=(m,n)=>{const d=new Date(m+'-01T12:00');d.setMonth(d.getMonth()+n);return d.toISOString().slice(0,7)};
@@ -71,7 +101,7 @@ dash(){const t=D.tx.filter(x=>x.date.startsWith(month)),i=sum(t,'in'),o=sum(t,'o
  const all=sum(D.tx,'in')-sum(D.tx,'out');
  return monthBar()+`<div class="kpi"><div class="card"><small>Sales / Income</small><b class="in">${P(i)}</b></div><div class="card"><small>Expenses</small><b class="out">${P(o)}</b></div><div class="card"><small>Net</small><b class="${i>=o?'in':'out'}">${P(i-o)}</b></div><div class="card"><small>All-time net</small><b>${P(all)}</b></div></div>`+
  (al.length?`<div class="card">⚠️ ${al.join('<br>⚠️ ')}</div>`:'')+
- `<div class="card"><b>Last 12 months</b> <span class="mu">(Green Income, Red Expense)</span><div class="ch">${dt.map(d=>`<div><i style="height:${d[0]/M*100}%;background:var(--in)"></i><i style="height:${d[1]/M*100}%;background:var(--out)"></i></div>`).join('')}</div><div class="lb">${ms.map(m=>`<span>${m.slice(5)}</span>`).join('')}</div></div>`+
+ `<div class="card"><b>Last 12 months</b> <span class="mu">(green income, red expense)</span><div class="ch">${dt.map(d=>`<div><i style="height:${d[0]/M*100}%;background:var(--in)"></i><i style="height:${d[1]/M*100}%;background:var(--out)"></i></div>`).join('')}</div><div class="lb">${ms.map(m=>`<span>${m.slice(5)}</span>`).join('')}</div></div>`+
  `<div class="card"><b>Expenses by category</b>${cs.map(([c,v])=>`<div style="margin-top:8px">${E(cap(c))} <span class="mu">${P(v)}</span><div class="hb" style="width:${v/mx*100}%"></div></div>`).join('')||'<p class="mu">No expenses this month.</p>'}</div>`},
 ledger(){const t=D.tx.filter(x=>(x.date.startsWith(month)||month=='')&&(!fc||x.category==fc)&&(!q||(x.desc+x.category+x.account).toLowerCase().includes(q.toLowerCase()))).sort((a,b)=>b.date.localeCompare(a.date));
  return monthBar()+`<div class="bar"><input placeholder="Search…" value="${E(q)}" onchange="q=this.value;render()"><select onchange="fc=this.value;render()"><option value="">All categories</option>${D.cats.map(c=>`<option value="${E(c)}" ${c==fc?'selected':''}>${E(cap(c))}</option>`).join('')}</select><button class="p" onclick="txForm()">+ Add</button></div>
@@ -84,7 +114,7 @@ pay(){const rows=D.emp.map(e=>{const g=pr[e.id]??e.pay,c=calc(g,e,month);return{
  ${rows.map(r=>`<tr><td><a href="#" onclick="empForm('${r.e.id}');return false">${E(cap(r.e.name))}</a></td><td class="n"><input type="number" style="width:95px" value="${r.g}" onchange="pr['${r.e.id}']=+this.value;render()"></td><td class="n">${ci(r,'sE')}<br>${ci(r,'sR')}</td><td class="n">${ci(r,'hE')}<br>${ci(r,'hR')}</td><td class="n">${ci(r,'pE')}<br>${ci(r,'pR')}</td><td class="n"><b>${P(r.net)}</b></td></tr>`).join('')||'<tr><td colspan=6 class="mu">Add employees first.</td></tr>'}
  <tr><th>Remit (EE+ER)</th><th></th><th class="n">${P(T('sE')+T('sR'))}</th><th class="n">${P(T('hE')+T('hR'))}</th><th class="n">${P(T('pE')+T('pR'))}</th><th class="n">${P(rows.reduce((s,r)=>s+r.net,0))}</th></tr></table></div>
  <button class="p" onclick="recPay()">Record ${month} payroll in ledger</button><p class="mu">Creates Salaries (net pay) and Contributions entries. Re-recording replaces the previous entries for the month. Contribution cells are editable: type the exact amount for this month (clear the box to go back to auto). Fixed amounts per employee: tap the name. Auto rates: More → Settings.</p>`},
-more(){return`<div class="card"><b>Data</b><div class="bar" style="margin-top:8px"><button onclick="exportJSON()">Backup (JSON)</button><button onclick="exportCSV()">Export ledger (CSV)</button><label class="s" style="border:1px solid var(--bd);border-radius:8px;padding:8px">Restore<input type="file" accept=".json" hidden onchange="restore(this.files[0])"></label></div>
+more(){return gcard()+`<div class="card"><b>Data</b><div class="bar" style="margin-top:8px"><button onclick="exportJSON()">Backup (JSON)</button><button onclick="exportCSV()">Export ledger (CSV)</button><label class="s" style="border:1px solid var(--bd);border-radius:8px;padding:8px">Restore<input type="file" accept=".json" hidden onchange="restore(this.files[0])"></label></div>
  <div class="bar"><label style="border:1px solid var(--bd);border-radius:8px;padding:8px">Import from Excel (.xlsx)<input type="file" accept=".xlsx" hidden onchange="importXlsx(this.files[0])"></label></div><p class="mu">Data is stored on this device only. Back up regularly, and use Backup/Restore to move data between phone and PC.</p></div>
  <div class="card"><b>Settings</b><div class="bar" style="margin-top:8px"><button onclick="cfgForm()">Business name & contribution rates</button><button onclick="catForm()">Categories</button><label style="border:1px solid var(--bd);border-radius:8px;padding:8px">Upload Logo<input type="file" accept="image/*" hidden onchange="setLogo(this.files[0]);this.value=''"></label>${D.logo?'<button onclick="D.logo=\'\';save();render()">Remove Logo</button>':''}</div></div>`}};
 function render(){document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t==tab));$('#bn').textContent=D.name;const lg=$('#logo');lg.hidden=!D.logo;if(D.logo)lg.src=D.logo;document.querySelector('link[rel=icon]').href=D.logo||'icons/icon-192.png';$('#main').innerHTML=V[tab]()}
@@ -119,5 +149,7 @@ async function importXlsx(f){if(!f)return;try{await loadX()}catch(e){return aler
 let ip;addEventListener('beforeinstallprompt',e=>{e.preventDefault();ip=e;$('#inst').hidden=false});
 $('#inst').onclick=()=>{ip.prompt();ip=null;$('#inst').hidden=true};
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
-render();
+$('#cl').onclick=()=>G.email?syncNow():(tab='more',render());
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&G.email&&Date.now()-(G.last||0)>60000)syncNow(true)});
+render();if(G.email)syncNow(true);
 </script></body></html>
