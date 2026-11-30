@@ -51,9 +51,10 @@ D.del=D.del||{};colls.forEach(c=>D[c].forEach(r=>r.u=r.u||1));snap();
 function persist(){const now=Date.now(),seen={};colls.forEach(c=>D[c].forEach(r=>{seen[r.id]=1;const g=sig(r);if(S[r.id]!==g){r.u=now;S[r.id]=g}}));for(const id in S)if(!seen[id]){D.del[id]=now;delete S[id]}if(ssig()!==SS){D.su=now;SS=ssig()}
  try{localStorage.setItem(KEY,JSON.stringify(D))}catch(e){alert('Could not save. Export a backup.')}}
 const save=()=>{persist();queueSync()};
+const dsig=x=>JSON.stringify([x.name,x.cfg,x.cats,x.logo||'',x.ovr||{}]),DS=dsig(DEF);
 function merge(a,b){const del={...(a.del||{})};for(const k in b.del||{})del[k]=Math.max(del[k]||0,b.del[k]);const o={};
  for(const c of colls){const m=new Map();[...(a[c]||[]),...(b[c]||[])].forEach(r=>{const x=m.get(r.id);if(!x||(r.u||0)>(x.u||0))m.set(r.id,r)});o[c]=[...m.values()].filter(r=>!(del[r.id]>(r.u||0)))}
- const n=(b.su||0)>(a.su||0)?b:a;for(const k of['name','cfg','cats','logo','ovr'])if(n[k]!==undefined)o[k]=n[k];o.su=Math.max(a.su||0,b.su||0);o.del=del;
+ let n=(b.su||0)>(a.su||0)?b:a;if(dsig(b)==DS&&dsig(a)!=DS)n=a;else if(dsig(a)==DS&&dsig(b)!=DS)n=b;for(const k of['name','cfg','cats','logo','ovr'])if(n[k]!==undefined)o[k]=n[k];o.su=Math.max(a.su||0,b.su||0);o.del=del;
  const r=Object.assign(structuredClone(DEF),o);r.tx.forEach(x=>{if(!r.cats.includes(x.category))r.cats.push(x.category)});return r}
 const tokOK=()=>G.t&&G.exp>Date.now()+60000;
 const loadG=()=>window.google?.accounts?Promise.resolve():new Promise((r,j)=>{const e=document.createElement('script');e.src='https://accounts.google.com/gsi/client';e.onload=r;e.onerror=j;document.head.append(e)});
@@ -64,7 +65,7 @@ function setSt(m){st=m;const b=$('#cl');if(b){b.textContent=m=='Syncing…'?'⏳
 const queueSync=()=>{if(!G.email||syncing)return;clearTimeout(qt);qt=setTimeout(()=>syncNow(true),3000)};
 async function syncNow(silent){if(syncing)return;if(silent&&!tokOK())return setSt('Tap ☁ to sync');syncing=1;setSt('Syncing…');
  try{const l=await(await gapi('https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&fields=files(id)&q='+encodeURIComponent("name='"+FN+"'"))).json();const id=l.files?.[0]?.id;
-  if(id){const rm=await(await gapi('https://www.googleapis.com/drive/v3/files/'+id+'?alt=media')).json();D=merge(D,rm)}else D.su=D.su||Date.now();
+  if(id){const rm=await(await gapi('https://www.googleapis.com/drive/v3/files/'+id+'?alt=media')).json();D=merge(D,rm)}else if(dsig(D)!=DS)D.su=D.su||Date.now();
   snap();persist();const body=JSON.stringify(D);
   if(id)await gapi('https://www.googleapis.com/upload/drive/v3/files/'+id+'?uploadType=media',{method:'PATCH',headers:{'Content-Type':'application/json'},body});
   else{const b='bzb'+uid();await gapi('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+b},body:`--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({name:FN,parents:['appDataFolder']})}\r\n--${b}\r\nContent-Type: application/json\r\n\r\n${body}\r\n--${b}--`})}
@@ -73,7 +74,7 @@ async function gSignIn(){try{await getToken();const u=await(await gapi('https://
 function gOut(){if(!confirm('Sign out of Google? Data on this device stays.'))return;try{google.accounts.oauth2.revoke(G.t)}catch(e){}G={cid:G.cid};gsave();setSt('');render()}
 const gcidForm=()=>form('Google Client ID',[{n:'cid',l:'OAuth Client ID (From Google Cloud)',r:1}],{cid:G.cid},o=>{G.cid=o.cid.trim();gsave()});
 const gcard=()=>`<div class="card"><b>Google Sync</b><p class="mu">${G.email?'Signed in as '+E(G.email)+(G.last?' · Last sync '+new Date(G.last).toLocaleString():''):'Sign in to back up and sync across your phone and PC.'}</p><div class="bar"><button onclick="gcidForm()">Client ID${G.cid?' ✓':''}</button>${G.email?'<button class="p" onclick="syncNow()">Sync Now</button><button onclick="gOut()">Sign Out</button>':'<button class="p" onclick="gSignIn()">Sign In With Google</button>'}</div><p class="mu">Status: ${E(st||'Idle')}</p></div>`;
-let tab='dash',month=new Date().toISOString().slice(0,7),q='',fc='',pr={};
+let sel=new Set(),selMode=0,tab='dash',month=new Date().toISOString().slice(0,7),q='',fc='',pr={};
 const sum=(a,t)=>a.filter(x=>x.type==t).reduce((s,x)=>s+x.amount,0);
 const mshift=(m,n)=>{const d=new Date(m+'-01T12:00');d.setMonth(d.getMonth()+n);return d.toISOString().slice(0,7)};
 const clamp=(v,a,b)=>Math.min(Math.max(v,a),b);
@@ -92,6 +93,9 @@ function txForm(t){t=t||{type:'out',date:new Date().toISOString().slice(0,10),ac
  o=>{o.amount=+o.amount;n?D.tx.push({id:uid(),...o}):Object.assign(t,o)},n?null:()=>D.tx=D.tx.filter(x=>x!==t))}
 const ci=(r,k)=>`<input type="number" step="any" class="ci ${D.ovr?.[month]?.[r.e.id]?.[k]!==undefined?'ov':''}" value="${r.c[k]}" onchange="setOv('${r.e.id}','${k}',this.value)">`;
 function setOv(id,k,v){D.ovr=D.ovr||{};const o=(D.ovr[month]=D.ovr[month]||{});o[id]=o[id]||{};v===''?delete o[id][k]:o[id][k]=+v;save();render()}
+const ledRows=()=>D.tx.filter(x=>(x.date.startsWith(month)||month=='')&&(!fc||x.category==fc)&&(!q||(x.desc+x.category+x.account).toLowerCase().includes(q.toLowerCase()))).sort((a,b)=>b.date.localeCompare(a.date));
+const togSel=id=>{sel.has(id)?sel.delete(id):sel.add(id);render()},selAll=v=>{sel.clear();if(v)ledRows().forEach(x=>sel.add(x.id));render()};
+function delSel(){const n=sel.size;if(!n||!confirm('Delete '+n+(n==1?' entry':' entries')+'? This cannot be undone.'))return;D.tx=D.tx.filter(x=>!sel.has(x.id));sel.clear();selMode=0;save();render()}
 const V={
 dash(){const t=D.tx.filter(x=>x.date.startsWith(month)),i=sum(t,'in'),o=sum(t,'out'),by={};
  t.filter(x=>x.type=='out').forEach(x=>by[x.category]=(by[x.category]||0)+x.amount);const cs=Object.entries(by).sort((a,b)=>b[1]-a[1]),mx=cs[0]?.[1]||1;
@@ -103,10 +107,11 @@ dash(){const t=D.tx.filter(x=>x.date.startsWith(month)),i=sum(t,'in'),o=sum(t,'o
  (al.length?`<div class="card">⚠️ ${al.join('<br>⚠️ ')}</div>`:'')+
  `<div class="card"><b>Last 12 months</b> <span class="mu">(green income, red expense)</span><div class="ch">${dt.map(d=>`<div><i style="height:${d[0]/M*100}%;background:var(--in)"></i><i style="height:${d[1]/M*100}%;background:var(--out)"></i></div>`).join('')}</div><div class="lb">${ms.map(m=>`<span>${m.slice(5)}</span>`).join('')}</div></div>`+
  `<div class="card"><b>Expenses by category</b>${cs.map(([c,v])=>`<div style="margin-top:8px">${E(cap(c))} <span class="mu">${P(v)}</span><div class="hb" style="width:${v/mx*100}%"></div></div>`).join('')||'<p class="mu">No expenses this month.</p>'}</div>`},
-ledger(){const t=D.tx.filter(x=>(x.date.startsWith(month)||month=='')&&(!fc||x.category==fc)&&(!q||(x.desc+x.category+x.account).toLowerCase().includes(q.toLowerCase()))).sort((a,b)=>b.date.localeCompare(a.date));
- return monthBar()+`<div class="bar"><input placeholder="Search…" value="${E(q)}" onchange="q=this.value;render()"><select onchange="fc=this.value;render()"><option value="">All categories</option>${D.cats.map(c=>`<option value="${E(c)}" ${c==fc?'selected':''}>${E(cap(c))}</option>`).join('')}</select><button class="p" onclick="txForm()">+ Add</button></div>
- <div class="card sc"><table><tr><th>Date</th><th>Description</th><th class="n">In</th><th class="n">Out</th></tr>${t.map(x=>`<tr onclick="txForm(D.tx.find(y=>y.id=='${x.id}'))"><td>${x.date.slice(5)}</td><td>${E(x.desc)}<br><span class="tag">${E(cap(x.category))}</span> <span class="tag">${E(cap(x.account))}</span></td><td class="n in">${x.type=='in'?P(x.amount):''}</td><td class="n out">${x.type=='out'?P(x.amount):''}</td></tr>`).join('')||'<tr><td colspan=4 class="mu">Nothing here.</td></tr>'}
- <tr><th colspan=2>Total</th><th class="n in">${P(sum(t,'in'))}</th><th class="n out">${P(sum(t,'out'))}</th></tr></table></div>`},
+ledger(){const t=ledRows(),vis=new Set(t.map(x=>x.id));sel.forEach(i=>{if(!vis.has(i))sel.delete(i)});const all=t.length&&t.every(x=>sel.has(x.id)),c=selMode?1:0;
+ return monthBar()+`<div class="bar"><input placeholder="Search…" value="${E(q)}" onchange="q=this.value;render()"><select onchange="fc=this.value;render()"><option value="">All categories</option>${D.cats.map(c=>`<option value="${E(c)}" ${c==fc?'selected':''}>${E(cap(c))}</option>`).join('')}</select>${selMode?'':'<button onclick="selMode=1;render()">Select</button>'}<button class="p" onclick="txForm()">+ Add</button></div>`+
+ (selMode?`<div class="card bar"><label style="display:flex;gap:6px;align-items:center;color:var(--tx)"><input type="checkbox" ${all?'checked':''} onchange="selAll(this.checked)" style="width:auto"> Select All (${t.length} Shown)</label><span class="mu">${sel.size} Selected</span><button style="color:var(--out)" ${sel.size?'':'disabled'} onclick="delSel()">Delete Selected</button><button onclick="selMode=0;sel.clear();render()">Done</button></div>`:'')+
+ `<div class="card sc"><table><tr>${c?'<th></th>':''}<th>Date</th><th>Description</th><th class="n">In</th><th class="n">Out</th></tr>${t.map(x=>`<tr onclick="${selMode?`togSel('${x.id}')`:`txForm(D.tx.find(y=>y.id=='${x.id}'))`}">${c?`<td><input type="checkbox" ${sel.has(x.id)?'checked':''} style="width:auto"></td>`:''}<td>${x.date.slice(5)}</td><td>${E(x.desc)}<br><span class="tag">${E(cap(x.category))}</span> <span class="tag">${E(cap(x.account))}</span></td><td class="n in">${x.type=='in'?P(x.amount):''}</td><td class="n out">${x.type=='out'?P(x.amount):''}</td></tr>`).join('')||`<tr><td colspan=${4+c} class="mu">Nothing here.</td></tr>`}
+ <tr><th colspan=${2+c}>Total</th><th class="n in">${P(sum(t,'in'))}</th><th class="n out">${P(sum(t,'out'))}</th></tr></table></div>`},
 bills(){return monthBar()+`<div class="bar"><b>Recurring bills & utilities</b><button class="p" onclick="billForm()">+ Add bill</button></div><div class="card sc"><table><tr><th>Bill</th><th class="n">Est.</th><th>Due</th><th></th></tr>${D.bills.map(b=>{const p=D.tx.find(x=>x.ref=='bill-'+b.id+'-'+month);
  return`<tr><td>${E(cap(b.name))}<br><span class="mu">${E(cap(b.branch||''))}</span></td><td class="n">${P(b.amount)}</td><td>Day ${E(b.day||'-')}</td><td class="n">${p?`<span class="in">Paid ${P(p.amount)}</span>`:`<button class="s p" onclick="payBill('${b.id}')">Pay</button>`} <button class="s" onclick="billForm('${b.id}')">Edit</button></td></tr>`}).join('')||'<tr><td colspan=4 class="mu">Add NORECO, water, internet, rent…</td></tr>'}</table></div>`},
 pay(){const rows=D.emp.map(e=>{const g=pr[e.id]??e.pay,c=calc(g,e,month);return{e,g,c,net:R2(g-c.sE-c.hE-c.pE)}}),T=k=>R2(rows.reduce((s,r)=>s+r.c[k],0));
@@ -118,7 +123,7 @@ more(){return gcard()+`<div class="card"><b>Data</b><div class="bar" style="marg
  <div class="bar"><label style="border:1px solid var(--bd);border-radius:8px;padding:8px">Import from Excel (.xlsx)<input type="file" accept=".xlsx" hidden onchange="importXlsx(this.files[0])"></label></div><p class="mu">Data is stored on this device only. Back up regularly, and use Backup/Restore to move data between phone and PC.</p></div>
  <div class="card"><b>Settings</b><div class="bar" style="margin-top:8px"><button onclick="cfgForm()">Business name & contribution rates</button><button onclick="catForm()">Categories</button><label style="border:1px solid var(--bd);border-radius:8px;padding:8px">Upload Logo<input type="file" accept="image/*" hidden onchange="setLogo(this.files[0]);this.value=''"></label>${D.logo?'<button onclick="D.logo=\'\';save();render()">Remove Logo</button>':''}</div></div>`}};
 function render(){document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t==tab));$('#bn').textContent=D.name;const lg=$('#logo');lg.hidden=!D.logo;if(D.logo)lg.src=D.logo;document.querySelector('link[rel=icon]').href=D.logo||'icons/icon-192.png';$('#main').innerHTML=V[tab]()}
-document.querySelector('nav').onclick=e=>{if(e.target.dataset.t){tab=e.target.dataset.t;render();scrollTo(0,0)}};
+document.querySelector('nav').onclick=e=>{if(e.target.dataset.t){selMode=0;sel.clear();tab=e.target.dataset.t;render();scrollTo(0,0)}};
 function billForm(id){const b=D.bills.find(x=>x.id==id)||{};form(id?'Edit bill':'Add bill',[{n:'name',l:'Bill Name (Example: NORECO)',r:1},{n:'branch',l:'Branch / site'},{n:'amount',l:'Estimated amount',t:'number'},{n:'day',l:'Due day of month',t:'number'}],b,o=>{o.amount=+o.amount;id?Object.assign(b,o):D.bills.push({id:uid(),...o})},id?()=>D.bills=D.bills.filter(x=>x!=b):null)}
 function payBill(id){const b=D.bills.find(x=>x.id==id),a=prompt('Amount paid for '+b.name+'?',b.amount);if(a===null)return;
  D.tx.push({id:uid(),type:'out',date:new Date().toISOString().slice(0,10),amount:+a,category:'Utilities',account:'Cash',desc:b.name+(b.branch?' – '+b.branch:'')+' ('+month+')',ref:'bill-'+id+'-'+month});save();render()}
@@ -153,4 +158,3 @@ $('#cl').onclick=()=>G.email?syncNow():(tab='more',render());
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&G.email&&Date.now()-(G.last||0)>60000)syncNow(true)});
 render();if(G.email)syncNow(true);
 </script></body></html>
-
